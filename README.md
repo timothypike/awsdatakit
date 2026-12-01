@@ -42,7 +42,7 @@ Config can also come from a JSON file named in `AWSDATAKIT_CONFIG` (`{"envs": {"
 | `partitioning` | Hive path builders and parsers. Rejects values that could add path segments. |
 | `schema` | Normalize types across pandas, Glue and Athena names. `compare_schemas` reports missing, extra, mistyped and misordered columns. |
 | `glue` | Table schema lookup, idempotent partition registration in batches of 100, crawler run and wait. |
-| `athena` | Run with the env's workgroup, database and result location. Exponential backoff, timeout that cancels the query, bound `?` parameters. |
+| `athena` | Run with the env's workgroup, database and result location. Exponential backoff, timeout that cancels the query, `?` parameters sent as quoted SQL literals (Athena would read an unquoted `2024-05-01` as 2018). |
 | `redshift` | Data API for serverless or provisioned. Bound `:name` parameters, same run/wait/fetch shape as Athena. |
 | `lambda_utils` | `@lambda_handler` resolves the env from `DATAKIT_ENV`, logs JSON with request id and duration, optional API Gateway responses. `extract_s3_records` unwraps S3, SQS and SNS events. |
 

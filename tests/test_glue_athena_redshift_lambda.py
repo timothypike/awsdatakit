@@ -64,6 +64,20 @@ def test_athena_start_query_uses_env_workgroup_output_and_database(beta):
     assert kw["ExecutionParameters"] == ["5"]
 
 
+def test_athena_params_become_sql_literals():
+    from datetime import date, datetime
+
+    from awsdatakit.athena import to_athena_literal
+
+    assert to_athena_literal("2024-05-01") == "'2024-05-01'"  # not the number 2018
+    assert to_athena_literal("O'Brien") == "'O''Brien'"
+    assert to_athena_literal("x' OR '1'='1") == "'x'' OR ''1''=''1'"
+    assert to_athena_literal(5) == "5" and to_athena_literal(2.5) == "2.5"
+    assert to_athena_literal(True) == "true" and to_athena_literal(None) == "NULL"
+    assert to_athena_literal(date(2024, 5, 1)) == "DATE '2024-05-01'"
+    assert to_athena_literal(datetime(2024, 5, 1, 7, 30)) == "TIMESTAMP '2024-05-01 07:30:00'"
+
+
 def test_athena_failure_raises():
     from unittest.mock import MagicMock
 

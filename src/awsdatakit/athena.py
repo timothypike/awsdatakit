@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import time
 from collections.abc import Sequence
+from datetime import date, datetime
+from decimal import Decimal
 from typing import Any
 
 import pandas as pd
@@ -15,15 +17,39 @@ from .session import get_client
 _TERMINAL = {"SUCCEEDED", "FAILED", "CANCELLED"}
 
 
+def to_athena_literal(value: object) -> str:
+    """Render a Python value as the SQL literal Athena expects in ``ExecutionParameters``.
+
+    Athena substitutes each parameter as a literal, so a string must arrive single-quoted or it
+    is parsed as SQL (``2024-05-01`` would become the number 2018). Quotes inside strings are
+    doubled, so a value cannot end the literal early.
+    """
+    if value is None:
+        return "NULL"
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (int, float, Decimal)):
+        return str(value)
+    if isinstance(value, datetime):
+        return f"TIMESTAMP '{value.isoformat(sep=' ')}'"
+    if isinstance(value, date):
+        return f"DATE '{value.isoformat()}'"
+    return "'" + str(value).replace("'", "''") + "'"
+
+
 def start_query(
     env: str | EnvConfig,
     sql: str,
     *,
-    params: Sequence[str] | None = None,
+    params: Sequence[object] | None = None,
     database: str | None = None,
     client: Any | None = None,
 ) -> str:
-    """Start a query in the env's workgroup and database. ``params`` bind to ``?`` markers."""
+    """Start a query in the env's workgroup and database.
+
+    ``params`` fill the ``?`` markers in order. Pass plain Python values; strings, dates and
+    timestamps are quoted for you (see :func:`to_athena_literal`).
+    """
     cfg = get_env_config(env)
     athena = client or get_client(cfg, "athena")
     kwargs: dict[str, Any] = {
@@ -35,7 +61,7 @@ def start_query(
     if db:
         kwargs["QueryExecutionContext"] = {"Database": db}
     if params:
-        kwargs["ExecutionParameters"] = [str(p) for p in params]
+        kwargs["ExecutionParameters"] = [to_athena_literal(p) for p in params]
     return str(athena.start_query_execution(**kwargs)["QueryExecutionId"])
 
 
@@ -87,7 +113,7 @@ def run_query(
     env: str | EnvConfig,
     sql: str,
     *,
-    params: Sequence[str] | None = None,
+    params: Sequence[object] | None = None,
     database: str | None = None,
     timeout: float = 600,
     client: Any | None = None,
