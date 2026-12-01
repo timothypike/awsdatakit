@@ -57,8 +57,8 @@ class EnvConfig:
     def resolve_key(self, key: str) -> str:
         """Return the full S3 key for a caller-relative ``key`` under this env's prefix.
 
-        Rejects absolute keys, ``..`` segments, empty keys and backslashes so a relative key can
-        never escape the environment prefix.
+        Rejects ``..`` segments, empty keys and backslashes, and strips leading slashes, so a
+        relative key can never escape the environment prefix.
         """
         validate_relative_key(key)
         key = key.lstrip("/")

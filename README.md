@@ -36,7 +36,7 @@ Config can also come from a JSON file named in `AWSDATAKIT_CONFIG` (`{"envs": {"
 
 | Module | What it does |
 |---|---|
-| `config` | `EnvConfig`, registry, JSON loading, key validation (rejects `..`, empty and absolute keys). |
+| `config` | `EnvConfig`, registry, JSON loading, key validation (rejects `..`, backslashes and empty keys; strips leading slashes). |
 | `session` | Cached boto3 sessions and clients per env. Adaptive retries, optional assume-role with auto refresh, STS account check. |
 | `s3` | `safe_put_object` (no overwrite unless asked, enforced by S3 `If-None-Match`), get/put JSON, DataFrames, paginated `list_keys`, all-or-nothing partitioned parquet writes. |
 | `partitioning` | Hive path builders and parsers. Rejects values that could add path segments. |
