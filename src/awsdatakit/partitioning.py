@@ -10,12 +10,12 @@ from typing import Literal
 from .exceptions import InvalidKeyError
 
 Granularity = Literal["year", "month", "day", "hour"]
-_SAFE = re.compile(r"^[A-Za-z0-9_.\-=: ]+$")
+_SAFE = re.compile(r"[A-Za-z0-9_.\-=: ]+")  # used with fullmatch: "$" would allow a final "\n"
 _PART = re.compile(r"(?:^|/)([A-Za-z_][A-Za-z0-9_]*)=([^/]*)")
 
 
 def _check(token: str, what: str) -> str:
-    if not token or not _SAFE.match(token) or token in {".", ".."}:
+    if not token or not _SAFE.fullmatch(token) or token in {".", ".."}:
         raise InvalidKeyError(f"Unsafe partition {what}: {token!r}")
     return token
 

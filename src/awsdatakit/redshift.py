@@ -37,11 +37,18 @@ def start_statement(
     params: Mapping[str, object] | None = None,
     client: Any | None = None,
 ) -> str:
-    """Start a statement. ``params`` bind to ``:name`` markers (never string-format SQL)."""
+    """Start a statement. ``params`` bind to ``:name`` markers (never string-format SQL).
+
+    The Data API sends every value as text and Redshift casts it. It has no null parameter, so
+    ``None`` raises ``ValueError``; write ``IS NULL`` in the SQL instead.
+    """
     cfg = get_env_config(env)
     rs = client or get_client(cfg, "redshift-data")
     kwargs = _target(cfg) | {"Sql": sql}
     if params:
+        nulls = [k for k, v in params.items() if v is None]
+        if nulls:
+            raise ValueError(f"Redshift Data API parameters cannot be null: {nulls}")
         kwargs["Parameters"] = [{"name": k, "value": str(v)} for k, v in params.items()]
     return str(rs.execute_statement(**kwargs)["Id"])
 
@@ -71,6 +78,12 @@ def wait_for_statement(
 def fetch_results(
     env: str | EnvConfig, statement_id: str, *, client: Any | None = None
 ) -> pd.DataFrame:
+    """Return a finished statement's results with values exactly as the Data API sent them.
+
+    Values keep their Python types (int, float, str, bool, bytes) and NULL is ``None``. The
+    frame uses the ``object`` dtype, because letting pandas infer types would turn an integer
+    column containing a NULL into floats and lose precision above 2**53.
+    """
     cfg = get_env_config(env)
     rs = client or get_client(cfg, "redshift-data")
     columns: list[str] = []
@@ -80,7 +93,7 @@ def fetch_results(
             columns = [c["name"] for c in page["ColumnMetadata"]]
         for record in page["Records"]:
             rows.append([None if f.get("isNull") else next(iter(f.values())) for f in record])
-    df: pd.DataFrame = pd.DataFrame(rows, columns=columns)
+    df: pd.DataFrame = pd.DataFrame(rows, columns=columns, dtype=object)
     return df
 
 

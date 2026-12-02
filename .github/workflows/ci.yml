@@ -8,13 +8,21 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python: ["3.11", "3.14"]
+        include:
+          - python: "3.11"
+            pandas: "pandas<3"  # oldest supported stack: pandas 2 behaves differently
+          - python: "3.11"
+            pandas: "pandas"
+          - python: "3.14"
+            pandas: "pandas"
+    name: test (${{ matrix.python }}, ${{ matrix.pandas }})
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
-      - run: pip install -e ".[dev]"
+      - run: pip install -e ".[dev]" "${{ matrix.pandas }}"
+      - run: python -c "import pandas; print('pandas', pandas.__version__)"
       - run: ruff check .
       - run: mypy src
       - run: pytest -q

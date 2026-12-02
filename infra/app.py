@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""One stack per environment. Each stack writes its own bucket/database/workgroup names into the
-Lambda's DATAKIT_ENV settings and into a config JSON that awsdatakit reads."""
+"""One stack per environment. Each stack passes its own bucket, prefix, Glue database and Athena
+workgroup to the example Lambda as DATAKIT_* environment variables."""
 
 import aws_cdk as cdk
 from stack import DataKitStack

@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import math
+import numbers
 import time
 from collections.abc import Sequence
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
+import numpy as np
 import pandas as pd
 
 from .config import EnvConfig, get_env_config
@@ -22,15 +25,28 @@ def to_athena_literal(value: object) -> str:
 
     Athena substitutes each parameter as a literal, so a string must arrive single-quoted or it
     is parsed as SQL (``2024-05-01`` would become the number 2018). Quotes inside strings are
-    doubled, so a value cannot end the literal early.
+    doubled, so a value cannot end the literal early. numpy scalars (values taken from a
+    DataFrame) render like their Python equivalents. NaN, infinity and timezone-aware datetimes
+    have no unambiguous literal and raise ``ValueError``.
     """
     if value is None:
         return "NULL"
-    if isinstance(value, bool):
+    if isinstance(value, (bool, np.bool_)):
         return "true" if value else "false"
-    if isinstance(value, (int, float, Decimal)):
+    if isinstance(value, numbers.Integral):
+        return str(int(value))
+    if isinstance(value, Decimal):
+        if not value.is_finite():
+            raise ValueError(f"Athena has no literal for {value}")
         return str(value)
+    if isinstance(value, numbers.Real):
+        number = float(value)
+        if not math.isfinite(number):
+            raise ValueError(f"Athena has no literal for {number}")
+        return repr(number)
     if isinstance(value, datetime):
+        if value.tzinfo is not None:
+            raise ValueError("pass a naive datetime in the zone your table stores (usually UTC)")
         return f"TIMESTAMP '{value.isoformat(sep=' ')}'"
     if isinstance(value, date):
         return f"DATE '{value.isoformat()}'"
@@ -68,6 +84,12 @@ def start_query(
 def wait_for_query(
     env: str | EnvConfig, query_id: str, *, timeout: float = 600, client: Any | None = None
 ) -> dict[str, Any]:
+    """Poll with exponential backoff until the query ends. Returns the ``QueryExecution``.
+
+    Raises :class:`QueryFailedError` if it fails or is cancelled. If ``timeout`` passes first,
+    the query is stopped, so it doesn't keep scanning (and billing), and
+    :class:`QueryTimeoutError` is raised.
+    """
     cfg = get_env_config(env)
     athena = client or get_client(cfg, "athena")
     deadline = time.monotonic() + timeout
@@ -88,24 +110,36 @@ def wait_for_query(
 
 
 def fetch_results(
-    env: str | EnvConfig, query_id: str, *, client: Any | None = None
+    env: str | EnvConfig,
+    query_id: str,
+    *,
+    statement_type: str | None = None,
+    client: Any | None = None,
 ) -> pd.DataFrame:
+    """Return a finished query's results. Every value is a string, and NULL is ``None``.
+
+    Results of ``DML`` statements (SELECT) repeat the column names as their first row, and that
+    row is dropped. Other statement types (SHOW, DESCRIBE, DDL) have no such row, so nothing is
+    dropped. Pass ``statement_type`` if you already have it, to skip one API call.
+    """
     cfg = get_env_config(env)
     athena = client or get_client(cfg, "athena")
+    if statement_type is None:
+        execution = athena.get_query_execution(QueryExecutionId=query_id)["QueryExecution"]
+        statement_type = execution.get("StatementType")
     columns: list[str] = []
     rows: list[list[str | None]] = []
-    first = True
+    first_page = True
     for page in athena.get_paginator("get_query_results").paginate(QueryExecutionId=query_id):
         result = page["ResultSet"]
-        if first:
+        page_rows = [[d.get("VarCharValue") for d in row["Data"]] for row in result["Rows"]]
+        if first_page:
             columns = [c["Name"] for c in result["ResultSetMetadata"]["ColumnInfo"]]
-        for i, row in enumerate(result["Rows"]):
-            if first and i == 0:  # Athena repeats column names as the first data row
-                first = False
-                continue
-            rows.append([d.get("VarCharValue") for d in row["Data"]])
-        first = False
-    df: pd.DataFrame = pd.DataFrame(rows, columns=columns)
+            if statement_type == "DML":
+                page_rows = page_rows[1:]
+            first_page = False
+        rows.extend(page_rows)
+    df: pd.DataFrame = pd.DataFrame(rows, columns=columns, dtype=object)
     return df
 
 
@@ -120,5 +154,5 @@ def run_query(
 ) -> pd.DataFrame:
     """Start, wait, and return results. All values come back as strings (Athena's wire format)."""
     qid = start_query(env, sql, params=params, database=database, client=client)
-    wait_for_query(env, qid, timeout=timeout, client=client)
-    return fetch_results(env, qid, client=client)
+    status = wait_for_query(env, qid, timeout=timeout, client=client)
+    return fetch_results(env, qid, statement_type=status.get("StatementType"), client=client)
